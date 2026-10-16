@@ -99,6 +99,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onScanEvent(msg)
 	case spinner.TickMsg:
 		return m.onSpinnerTick(msg)
+	case yankedMsg:
+		return m.onYanked(msg)
 	}
 
 	// Anything else, such as cursor blinks, goes to the focused input.

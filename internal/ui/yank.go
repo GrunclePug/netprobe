@@ -1,12 +1,16 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/grunclepug/netprobe/internal/clipboard"
 	"github.com/grunclepug/netprobe/internal/nmap"
 )
 
@@ -48,9 +52,42 @@ func (m Model) yankAll(string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// yankedMsg reports the result of a copy. osc52 is set when no clipboard
+// tool was found and the text should go through the terminal instead.
+type yankedMsg struct {
+	msg   string
+	osc52 string
+	err   error
+}
+
+// yank copies text to the clipboard, then reports msg in the status line.
 func (m Model) yank(text, msg string) (tea.Model, tea.Cmd) {
-	m.setMsg(msg, lipgloss.NewStyle())
-	return m, tea.SetClipboard(text)
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), clipboardTimeout)
+		defer cancel()
+		err := clipboard.Copy(ctx, text)
+		if errors.Is(err, clipboard.ErrNoTool) {
+			return yankedMsg{msg: msg, osc52: text}
+		}
+		return yankedMsg{msg: msg, err: err}
+	}
+}
+
+// clipboardTimeout bounds a clipboard tool that cannot reach the display.
+const clipboardTimeout = 3 * time.Second
+
+func (m Model) onYanked(msg yankedMsg) (tea.Model, tea.Cmd) {
+	switch {
+	case msg.err != nil:
+		m.setError("copy failed: " + msg.err.Error())
+	case msg.osc52 != "":
+		// The terminal may not support OSC 52, so say how to fix it.
+		m.setMsg(msg.msg+" via the terminal; install wl-clipboard or xclip if paste is empty", warnStyle)
+		return m, tea.SetClipboard(msg.osc52)
+	default:
+		m.setMsg(msg.msg, lipgloss.NewStyle())
+	}
+	return m, nil
 }
 
 // listText returns the host list as tab-separated lines with a header,

@@ -31,7 +31,7 @@ netprobe lets you pick a target and a scan profile from a menu, then shows the h
 * Make
 * nmap
 * sudo (unless you run netprobe as root)
-* Optional: a terminal with OSC52 clipboard support, for copying
+* For copying: `wl-clipboard` on Wayland, or `xclip` or `xsel` on X11. Without one, netprobe asks the terminal to copy (OSC 52), which many terminals and tmux do not allow by default.
 
 ### Build
 

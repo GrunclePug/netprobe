@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -92,47 +94,78 @@ func TestSetupSkipPingToggle(t *testing.T) {
 	}
 }
 
+// fakeClipboard puts a fake xclip on PATH and returns the file it writes.
+func fakeClipboard(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	out := filepath.Join(dir, "clipboard")
+	if err := os.WriteFile(filepath.Join(dir, "xclip"), []byte("#!/bin/sh\ncat > "+out+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("DISPLAY", ":99")
+	return out
+}
+
+// yank sends msgs, runs the copy they start, and returns the status line
+// and the clipboard contents.
+func yank(t *testing.T, m Model, clip string, msgs ...tea.Msg) (status, copied string) {
+	t.Helper()
+	var cmd tea.Cmd
+	for _, msg := range msgs {
+		var next tea.Model
+		next, cmd = m.Update(msg)
+		m = next.(Model)
+	}
+	if cmd == nil {
+		t.Fatalf("no copy command; msg=%q", m.msg)
+	}
+	m = update(t, m, cmd())
+	got, _ := os.ReadFile(clip)
+	return m.msg, string(got)
+}
+
 func TestYank(t *testing.T) {
+	clip := fakeClipboard(t)
 	h := host("10.0.0.1", port(22, "ssh", "", "open"))
 	m := startScan(t, newModel(t, ""), nmap.Quick, "10.0.0.0/24")
 	m = finishScan(t, m, nmap.Done{}, h, host("10.0.0.2"))
-
-	yank := func(m Model, msgs ...tea.Msg) (Model, string) {
-		t.Helper()
-		var cmd tea.Cmd
-		for _, msg := range msgs {
-			var next tea.Model
-			next, cmd = m.Update(msg)
-			m = next.(Model)
-		}
-		if cmd == nil {
-			t.Fatalf("no clipboard command; msg=%q", m.msg)
-		}
-		return m, m.msg
-	}
-	if _, msg := yank(m, text("Y")); msg != "yanked 10.0.0.1" {
-		t.Errorf("Y: %q", msg)
-	}
-	if _, msg := yank(m, keys("yy")...); msg != "yanked details of 10.0.0.1" {
-		t.Errorf("yy: %q", msg)
-	}
-	cmdline := append(keys(":%y+"), key(tea.KeyEnter))
-	if _, msg := yank(m, cmdline...); msg != "yanked 2 hosts" {
-		t.Errorf(":%%y+ on results: %q", msg)
-	}
-	m = update(t, m, text("l"))
-	if _, msg := yank(m, cmdline...); msg != "yanked details of 10.0.0.1" {
-		t.Errorf(":%%y+ on details: %q", msg)
-	}
-
 	details := renderHost(h, true)
+	list := "IP\tHostname\tMAC\tVendor\tOpen ports\n10.0.0.1\thost1\t\t\t22\n10.0.0.2\thost2\t\t\tnone\n"
+	cmdline := append(keys(":%y+"), key(tea.KeyEnter))
+
+	tests := []struct {
+		name       string
+		m          Model
+		msgs       []tea.Msg
+		wantStatus string
+		wantCopy   string
+	}{
+		{"Y copies the IP", m, []tea.Msg{text("Y")}, "yanked 10.0.0.1", "10.0.0.1"},
+		{"yy copies details", m, keys("yy"), "yanked details of 10.0.0.1", details},
+		{":%y+ on results copies the list", m, cmdline, "yanked 2 hosts", list},
+		{":%y+ on details copies the host", update(t, m, text("l")), cmdline, "yanked details of 10.0.0.1", details},
+	}
+	for _, tt := range tests {
+		status, copied := yank(t, tt.m, clip, tt.msgs...)
+		if status != tt.wantStatus || copied != tt.wantCopy {
+			t.Errorf("%s: status %q, copied %q; want %q, %q", tt.name, status, copied, tt.wantStatus, tt.wantCopy)
+		}
+	}
 	if strings.Contains(details, "\x1b") || !strings.Contains(details, "22/tcp") {
 		t.Errorf("plain details:\n%s", details)
 	}
-	list := m.activeResults().listText()
-	want := "IP\tHostname\tMAC\tVendor\tOpen ports\n10.0.0.1\thost1\t\t\t22\n10.0.0.2\thost2\t\t\tnone\n"
-	if list != want {
-		t.Errorf("listText = %q, want %q", list, want)
+}
+
+func TestYankFallsBackToTerminal(t *testing.T) {
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("DISPLAY", "")
+	m := resultsWith(t, "10.0.0.1")
+	next, cmd := m.Update(text("Y"))
+	next, cmd = next.(Model).Update(cmd())
+	if m = next.(Model); !strings.Contains(m.msg, "via the terminal") || cmd == nil {
+		t.Errorf("fallback: msg=%q cmd=%v", m.msg, cmd)
 	}
 }
 

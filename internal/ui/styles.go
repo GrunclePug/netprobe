@@ -1,0 +1,35 @@
+// Package ui implements the netprobe terminal interface.
+package ui
+
+import "charm.land/lipgloss/v2"
+
+// Basic ANSI colors follow the terminal's own theme, light or dark.
+var (
+	accent = lipgloss.Color("6") // cyan
+	green  = lipgloss.Color("2")
+	yellow = lipgloss.Color("3")
+	red    = lipgloss.Color("1")
+	dim    = lipgloss.Color("8")
+
+	sectionStyle = lipgloss.NewStyle().Bold(true).Foreground(dim)
+	activeStyle  = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	dimStyle     = lipgloss.NewStyle().Foreground(dim)
+	boldStyle    = lipgloss.NewStyle().Bold(true)
+	okStyle      = lipgloss.NewStyle().Foreground(green)
+	warnStyle    = lipgloss.NewStyle().Foreground(yellow)
+	errStyle     = lipgloss.NewStyle().Foreground(red)
+	cmdStyle     = lipgloss.NewStyle().Foreground(yellow)
+	appStyle     = lipgloss.NewStyle().Padding(1, 2)
+	normalBadge  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(accent)
+	insertBadge  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(green)
+)
+
+func stateStyle(state string) lipgloss.Style {
+	switch state {
+	case "open":
+		return okStyle
+	case "closed":
+		return dimStyle
+	}
+	return warnStyle
+}

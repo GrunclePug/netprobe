@@ -42,8 +42,8 @@ func run() error {
 	if _, err := exec.LookPath(*nmapBin); err != nil {
 		return fmt.Errorf("nmap not found (install it or pass -nmap): %w", err)
 	}
+	runner := nmap.Runner{Bin: *nmapBin}
 	cfg := ui.Config{
-		Runner:  nmap.Runner{Bin: *nmapBin},
 		Sudo:    sudo.Needed(),
 		Version: Version,
 		Target:  strings.Join(flag.Args(), " "),
@@ -54,8 +54,9 @@ func run() error {
 		}
 		// sudo resolves a bare "nmap" through its secure_path, so a binary
 		// planted in a user-writable PATH directory never runs as root.
-		cfg.Runner.Wrap = sudo.Wrap()
+		runner.Wrap = sudo.Wrap()
 	}
+	cfg.Runner = runner
 
 	subnets, err := netif.Local()
 	if err != nil {

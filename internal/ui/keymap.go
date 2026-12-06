@@ -163,8 +163,9 @@ func keyName(k string) string {
 	return k
 }
 
-// helpView renders the help screen from the binding and command tables.
-func helpView(bs []binding, cmds []command) string {
+// helpView renders the help screen from the binding and command tables,
+// wrapping each description to width under its own column.
+func helpView(bs []binding, cmds []command, width int) string {
 	var b strings.Builder
 	var groups []string
 	for _, x := range bs {
@@ -181,7 +182,7 @@ func helpView(bs []binding, cmds []command) string {
 		keyCol = max(keyCol, lipgloss.Width(strings.Join(names, " ")))
 	}
 	row := func(keys, help string) {
-		b.WriteString("  " + boldStyle.Render(padRight(keys, keyCol)) + "  " + help + "\n")
+		b.WriteString("  " + boldStyle.Render(padRight(keys, keyCol)) + "  " + hang(help, width, 0, keyCol+4, lipgloss.NewStyle()) + "\n")
 	}
 	for _, g := range groups {
 		b.WriteString(sectionStyle.Render(strings.ToUpper(g)) + "\n")

@@ -8,7 +8,6 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/grunclepug/netprobe/internal/netif"
 	"github.com/grunclepug/netprobe/internal/nmap"
@@ -231,7 +230,7 @@ func (s setupModel) View(width int) string {
 	if err != nil {
 		b.WriteString("  " + dimStyle.Render("$ nmap ...") + "\n")
 	} else {
-		b.WriteString(lipgloss.NewStyle().Width(max(width-2, 20)).Render("  "+cmdStyle.Render("$ "+scan.String())) + "\n")
+		b.WriteString(hang("$ "+scan.String(), width, 2, 4, cmdStyle) + "\n")
 		if !s.onCustom() && !s.noPorts() && s.subnets[s.target].Hosts() > largeScan {
 			b.WriteString("  " + warnStyle.Render(fmt.Sprintf("%d hosts: a port scan this large will take a long time", s.subnets[s.target].Hosts())) + "\n")
 		}

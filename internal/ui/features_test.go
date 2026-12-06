@@ -127,9 +127,10 @@ func yank(t *testing.T, m Model, clip string, msgs ...tea.Msg) (status, copied s
 }
 
 func TestYank(t *testing.T) {
-	clip := fakeClipboard(t)
 	h := host("10.0.0.1", port(22, "ssh", "", "open"))
 	m := startScan(t, newModel(t, ""), nmap.Quick, "10.0.0.0/24")
+	// After the model, which hides the real clipboard tools.
+	clip := fakeClipboard(t)
 	m = finishScan(t, m, nmap.Done{}, h, host("10.0.0.2"))
 	details := renderHost(h, true)
 	list := "IP\tHostname\tMAC\tVendor\tOpen ports\n10.0.0.1\thost1\t\t\t22\n10.0.0.2\thost2\t\t\tnone\n"
@@ -159,8 +160,6 @@ func TestYank(t *testing.T) {
 }
 
 func TestYankFallsBackToTerminal(t *testing.T) {
-	t.Setenv("WAYLAND_DISPLAY", "")
-	t.Setenv("DISPLAY", "")
 	m := resultsWith(t, "10.0.0.1")
 	next, cmd := m.Update(text("Y"))
 	next, cmd = next.(Model).Update(cmd())

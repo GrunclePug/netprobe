@@ -278,17 +278,18 @@ const (
 // maxWarnings is the number of nmap warning lines shown.
 const maxWarnings = 3
 
-// notes returns the warning and hint lines shown under the status line.
+// notes returns the warning and hint lines shown under the status line,
+// unstyled.
 func (r resultsModel) notes() []string {
 	var notes []string
 	if r.err == nil {
 		for _, w := range r.warnings[:min(len(r.warnings), maxWarnings)] {
-			notes = append(notes, hang("! "+w, r.width, 0, 2, warnStyle))
+			notes = append(notes, "! "+w)
 		}
 	}
 	if !r.running && r.err == nil && !r.canceled && len(r.hosts) == 0 && r.down > 0 &&
 		!r.scan.Profile.NoPorts && !r.scan.SkipPing {
-		notes = append(notes, hang("Host seems down. If it blocks ping, turn on skip ping in setup.", r.width, 0, 0, warnStyle))
+		notes = append(notes, "Host seems down. If it blocks ping, turn on skip ping in setup.")
 	}
 	return notes
 }
@@ -390,16 +391,45 @@ func (r resultsModel) find(pattern string, dir int) (idx int, wrapped, ok bool) 
 }
 
 // header renders everything above the table, ending with a blank line.
+// The command and nmap's notes wrap, so their ends show, unless that
+// would leave less than this many lines for the table: its header and one
+// row. Then they are cut at the width, and notes that still do not fit
+// are left out.
+const minTable = 3
+
 func (r resultsModel) header(spinner string) string {
+	notes := r.notes()
+	h := r.headerLines(spinner, notes, true)
+	if lipgloss.Height(h)+minTable <= r.height {
+		return h
+	}
+	for {
+		h = r.headerLines(spinner, notes, false)
+		if len(notes) == 0 || lipgloss.Height(h)+minTable <= r.height {
+			return h
+		}
+		notes = notes[:len(notes)-1]
+	}
+}
+
+// headerLines renders the header with notes, wrapping the command and
+// notes to the width or cutting them at it. The title repeats the targets
+// of the command, so it is always cut.
+func (r resultsModel) headerLines(spinner string, notes []string, wrap bool) string {
+	cut := lipgloss.NewStyle().MaxWidth(r.width)
+	line := func(s string, style lipgloss.Style) string {
+		if wrap {
+			return hang(s, r.width, 0, 2, style) + "\n"
+		}
+		return cut.Render(style.Render(s)) + "\n"
+	}
 	var b strings.Builder
-	// Wrap the lines whose end matters: the command and nmap's notes.
-	// The title repeats the targets of the command, so it is cut instead.
 	title := boldStyle.Render(r.scan.Profile.Name) + dimStyle.Render(" · "+strings.Join(r.scan.Targets, " "))
-	b.WriteString(lipgloss.NewStyle().MaxWidth(r.width).Render(title) + "\n")
-	b.WriteString(hang("$ "+r.scan.String(), r.width, 0, 2, cmdStyle) + "\n\n")
+	b.WriteString(cut.Render(title) + "\n")
+	b.WriteString(line("$ "+r.scan.String(), cmdStyle) + "\n")
 	b.WriteString(r.status(spinner) + "\n")
-	for _, n := range r.notes() {
-		b.WriteString(n + "\n")
+	for _, n := range notes {
+		b.WriteString(line(n, warnStyle))
 	}
 	return b.String() + "\n"
 }
@@ -434,20 +464,35 @@ func (r resultsModel) status(spinner string) string {
 		if task == "" {
 			task = "Starting"
 		}
-		rest := fmt.Sprintf(" %3.0f%%", r.progress.Percent)
+		// The percentage and counts always show. On a narrow terminal the
+		// elapsed time goes first, then the estimate, then the end of the
+		// task name; the bar takes whatever room is left.
+		pct := fmt.Sprintf(" %3.0f%%", r.progress.Percent)
+		counts := "  · " + found
+		var eta string
 		if r.progress.Remaining > 0 {
-			rest += dimStyle.Render(fmt.Sprintf("  ~%s left", r.progress.Remaining))
+			eta = fmt.Sprintf("  ~%s left", r.progress.Remaining)
 		}
-		rest += dimStyle.Render("  · " + found + " · " + r.elapsed.Truncate(time.Second).String())
-		// The bar takes the room left over, so the counts after it show
-		// on narrow terminals; it is dropped when too little is left.
+		elapsed := " · " + r.elapsed.Truncate(time.Second).String()
+		width := func() int {
+			return lipgloss.Width(spinner + task + "  " + pct + eta + counts + elapsed)
+		}
+		if width() > r.width {
+			elapsed = ""
+		}
+		if width() > r.width {
+			eta = ""
+		}
+		if over := width() - r.width; over > 0 {
+			task = truncate(task, lipgloss.Width(task)-over)
+		}
 		line = spinner + task + "  "
-		bar := r.bar
-		if w := min(barWidth, r.width-lipgloss.Width(line+rest)); w >= minBarWidth {
+		if w := min(barWidth, r.width-width()); w >= minBarWidth {
+			bar := r.bar
 			bar.SetWidth(w)
 			line += bar.ViewAs(r.progress.Percent / 100)
 		}
-		line += rest
+		line += pct + dimStyle.Render(eta+counts+elapsed)
 	case r.err != nil:
 		line = errStyle.Render("✗ " + r.err.Error())
 	case r.canceled:

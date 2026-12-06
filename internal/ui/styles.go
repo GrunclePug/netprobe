@@ -52,3 +52,18 @@ func hang(s string, width, first, rest int, style lipgloss.Style) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// truncate cuts plain text s to n cells, ending it with an ellipsis.
+func truncate(s string, n int) string {
+	if lipgloss.Width(s) <= n {
+		return s
+	}
+	if n <= 0 {
+		return ""
+	}
+	rs := []rune(s)
+	for len(rs) > 0 && lipgloss.Width(string(rs))+1 > n {
+		rs = rs[:len(rs)-1]
+	}
+	return string(rs) + "…"
+}

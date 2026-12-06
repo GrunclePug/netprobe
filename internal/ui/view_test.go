@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -222,19 +224,61 @@ func TestViewTableColumns(t *testing.T) {
 	}
 }
 
-// Resizing re-lays out the screen on top and the ones under it.
+// Resizing re-lays out the screen on top and the ones under it: the open
+// help re-wraps its descriptions, and the results keep the selected host
+// in view however much the command and warnings wrap.
 func TestViewResize(t *testing.T) {
+	warning := "Warning: " + strings.Repeat("a long nmap warning that wraps ", 5) + "END"
 	f := &fakeScanner{}
-	f.script(nmap.HostFound{Host: longHost()}, nmap.Done{})
-	d := newDriver(t, testModel(t, f, "", 120, 40))
+	f.script(nmap.HostFound{Host: longHost()}, nmap.Done{Warnings: []string{warning, warning, warning}})
+	d := newDriver(t, testModel(t, f, longTarget, 120, 40))
 	d.send(key(tea.KeyEnter)).keys("?")
-	for _, size := range []struct{ w, h int }{{50, 24}, {80, 24}, {40, 14}} {
+	for _, size := range []struct{ w, h int }{{80, 24}, {50, 24}, {40, 14}, {120, 40}} {
 		d.send(tea.WindowSizeMsg{Width: size.w, Height: size.h})
 		checkFits(t, "help after resize", d.view(), size.w, size.h)
+		// The help was opened wider, so this shows it wrapped again.
+		checkShows(t, fmt.Sprintf("help after resize to %d", size.w), d.view(), "command line:", "copies", ":q quits")
 		d.keys("q")
-		checkFits(t, "results after resize", d.view(), size.w, size.h)
-		checkShows(t, "results after resize", d.view(), "10.0.0.1")
+		name := fmt.Sprintf("results after resize to %d×%d", size.w, size.h)
+		checkFits(t, name, d.view(), size.w, size.h)
+		checkShows(t, name, d.view(), "IP", "10.0.0.1")
+		// At 14 rows the warnings give way to the table.
+		if size.h >= 24 {
+			checkShows(t, name, d.view(), "! Warning")
+		}
 		d.keys("?")
+	}
+}
+
+// A running scan keeps its percentage and host count on a narrow terminal,
+// giving up the elapsed time, estimate, bar, and end of the task first.
+func TestViewProgressNarrow(t *testing.T) {
+	tests := []struct {
+		w      int
+		want   []string
+		hidden []string
+	}{
+		{120, []string{"SYN Stealth Scan", "░", "40%", "~2h3m4s left", "· 1 up · 0s"}, nil},
+		{80, []string{"SYN Stealth Scan", "40%", "~2h3m4s left", "· 1 up"}, nil},
+		{50, []string{"SYN Stealth Scan", "40%", "· 1 up"}, []string{"left", "0s"}},
+		{30, []string{"SYN Ste", "40%", "· 1 up"}, []string{"░", "left"}},
+	}
+	for _, tt := range tests {
+		f := &fakeScanner{}
+		f.script(nmap.Progress{Task: "SYN Stealth Scan", Percent: 40, Remaining: 2*time.Hour + 3*time.Minute + 4*time.Second},
+			nmap.HostFound{Host: host("10.0.0.1")})
+		d := newDriver(t, testModel(t, f, "", tt.w, 24))
+		d.deliver(key(tea.KeyEnter))
+		d.until(isEvent[nmap.HostFound])
+		name := fmt.Sprintf("progress at %d", tt.w)
+		checkFits(t, name, d.view(), tt.w, 24)
+		checkShows(t, name, d.view(), tt.want...)
+		for _, s := range tt.hidden {
+			if strings.Contains(plain(d.view()), s) {
+				t.Errorf("%s: %q shown:\n%s", name, s, plain(d.view()))
+			}
+		}
+		d.m.Close()
 	}
 }
 

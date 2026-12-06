@@ -13,7 +13,7 @@ import (
 // The binding table drives keys, help, and hints, so check it is coherent.
 func TestKeymapConsistency(t *testing.T) {
 	bs := bindings()
-	help := helpView(bs, commands())
+	help := helpView(bs, commands(), 200)
 	scopes := []page{pageSetup, pageInsert, pageResults, pageDetail, pageHelp}
 	for _, b := range bs {
 		if b.run == nil || len(b.keys) == 0 {

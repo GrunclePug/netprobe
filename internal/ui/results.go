@@ -56,7 +56,7 @@ func newResults(id int, scan nmap.Scan, cancel context.CancelFunc, now time.Time
 		running: true,
 		started: now,
 		table:   table.New(table.WithFocused(true), table.WithStyles(styles)),
-		bar:     progress.New(progress.WithWidth(30), progress.WithColors(accent), progress.WithFillCharacters('█', '░'), progress.WithoutPercentage()),
+		bar:     progress.New(progress.WithWidth(barWidth), progress.WithColors(accent), progress.WithFillCharacters('█', '░'), progress.WithoutPercentage()),
 	}
 }
 
@@ -269,6 +269,12 @@ func portList(h nmap.Host) string {
 	return strings.Join(ids, ",")
 }
 
+// Width of the progress bar, when there is room for it.
+const (
+	barWidth    = 30
+	minBarWidth = 5
+)
+
 // maxWarnings is the number of nmap warning lines shown.
 const maxWarnings = 3
 
@@ -277,12 +283,12 @@ func (r resultsModel) notes() []string {
 	var notes []string
 	if r.err == nil {
 		for _, w := range r.warnings[:min(len(r.warnings), maxWarnings)] {
-			notes = append(notes, warnStyle.Render("! "+w))
+			notes = append(notes, hang("! "+w, r.width, 0, 2, warnStyle))
 		}
 	}
 	if !r.running && r.err == nil && !r.canceled && len(r.hosts) == 0 && r.down > 0 &&
 		!r.scan.Profile.NoPorts && !r.scan.SkipPing {
-		notes = append(notes, warnStyle.Render("Host seems down. If it blocks ping, turn on skip ping in setup."))
+		notes = append(notes, hang("Host seems down. If it blocks ping, turn on skip ping in setup.", r.width, 0, 0, warnStyle))
 	}
 	return notes
 }
@@ -386,8 +392,11 @@ func (r resultsModel) find(pattern string, dir int) (idx int, wrapped, ok bool) 
 // header renders everything above the table, ending with a blank line.
 func (r resultsModel) header(spinner string) string {
 	var b strings.Builder
-	b.WriteString(boldStyle.Render(r.scan.Profile.Name) + dimStyle.Render(" · "+strings.Join(r.scan.Targets, " ")) + "\n")
-	b.WriteString(cmdStyle.Render("$ "+r.scan.String()) + "\n\n")
+	// Wrap the lines whose end matters: the command and nmap's notes.
+	// The title repeats the targets of the command, so it is cut instead.
+	title := boldStyle.Render(r.scan.Profile.Name) + dimStyle.Render(" · "+strings.Join(r.scan.Targets, " "))
+	b.WriteString(lipgloss.NewStyle().MaxWidth(r.width).Render(title) + "\n")
+	b.WriteString(hang("$ "+r.scan.String(), r.width, 0, 2, cmdStyle) + "\n\n")
 	b.WriteString(r.status(spinner) + "\n")
 	for _, n := range r.notes() {
 		b.WriteString(n + "\n")
@@ -425,11 +434,20 @@ func (r resultsModel) status(spinner string) string {
 		if task == "" {
 			task = "Starting"
 		}
-		line = spinner + task + "  " + r.bar.ViewAs(r.progress.Percent/100) + fmt.Sprintf(" %3.0f%%", r.progress.Percent)
+		rest := fmt.Sprintf(" %3.0f%%", r.progress.Percent)
 		if r.progress.Remaining > 0 {
-			line += dimStyle.Render(fmt.Sprintf("  ~%s left", r.progress.Remaining))
+			rest += dimStyle.Render(fmt.Sprintf("  ~%s left", r.progress.Remaining))
 		}
-		line += dimStyle.Render("  · " + found + " · " + r.elapsed.Truncate(time.Second).String())
+		rest += dimStyle.Render("  · " + found + " · " + r.elapsed.Truncate(time.Second).String())
+		// The bar takes the room left over, so the counts after it show
+		// on narrow terminals; it is dropped when too little is left.
+		line = spinner + task + "  "
+		bar := r.bar
+		if w := min(barWidth, r.width-lipgloss.Width(line+rest)); w >= minBarWidth {
+			bar.SetWidth(w)
+			line += bar.ViewAs(r.progress.Percent / 100)
+		}
+		line += rest
 	case r.err != nil:
 		line = errStyle.Render("✗ " + r.err.Error())
 	case r.canceled:

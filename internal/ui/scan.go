@@ -101,7 +101,7 @@ func (m Model) startScan(req scanRequest) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(startCmd(ctx, m.cfg.Runner, r.id, req.scan), m.spinner.Tick)
 }
 
-func startCmd(ctx context.Context, r nmap.Runner, id int, scan nmap.Scan) tea.Cmd {
+func startCmd(ctx context.Context, r Scanner, id int, scan nmap.Scan) tea.Cmd {
 	return func() tea.Msg {
 		ch, err := r.Start(ctx, scan)
 		return scanStartedMsg{id: id, ch: ch, err: err}

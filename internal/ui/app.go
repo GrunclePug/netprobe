@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -15,9 +16,16 @@ import (
 	"github.com/grunclepug/netprobe/internal/nmap"
 )
 
+// Scanner starts a scan and streams its events until nmap.Done, then
+// closes the channel. Cancelling ctx stops the scan. nmap.Runner is the
+// real one.
+type Scanner interface {
+	Start(ctx context.Context, s nmap.Scan) (<-chan nmap.Event, error)
+}
+
 // Config is what the UI needs from the program.
 type Config struct {
-	Runner nmap.Runner
+	Runner Scanner
 	// Sudo means nmap runs through sudo, so credentials are refreshed
 	// before each scan.
 	Sudo    bool
@@ -132,6 +140,7 @@ func (m *Model) resize(width, height int) {
 	}
 	m.help.SetWidth(m.width)
 	m.help.SetHeight(m.height)
+	m.help.SetContent(helpView(m.bindings, m.commands, m.width))
 }
 
 func (m Model) header() string {
@@ -206,7 +215,6 @@ func (m Model) openHelp(string) (tea.Model, tea.Cmd) {
 	if m.topPage() == pageHelp {
 		return m, nil
 	}
-	m.help.SetContent(helpView(m.bindings, m.commands))
 	m.help.GotoTop()
 	m.push(frame{page: pageHelp})
 	return m, nil

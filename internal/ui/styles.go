@@ -1,7 +1,11 @@
 // Package ui implements the netprobe terminal interface.
 package ui
 
-import "charm.land/lipgloss/v2"
+import (
+	"strings"
+
+	"charm.land/lipgloss/v2"
+)
 
 // Basic ANSI colors follow the terminal's own theme, light or dark.
 var (
@@ -32,4 +36,19 @@ func stateStyle(state string) lipgloss.Style {
 		return dimStyle
 	}
 	return warnStyle
+}
+
+// hang word-wraps s to width with a hanging indent: the first line is
+// indented by first spaces, the lines it wraps onto by rest. Each line is
+// styled on its own, so the indent stays unstyled.
+func hang(s string, width, first, rest int, style lipgloss.Style) string {
+	lines := strings.Split(lipgloss.Wrap(s, max(width-max(first, rest), 10), ""), "\n")
+	for i, l := range lines {
+		pad := rest
+		if i == 0 {
+			pad = first
+		}
+		lines[i] = strings.Repeat(" ", pad) + style.Render(l)
+	}
+	return strings.Join(lines, "\n")
 }

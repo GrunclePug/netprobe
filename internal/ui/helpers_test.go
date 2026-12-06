@@ -1,13 +1,11 @@
 package ui
 
 import (
-	"net/netip"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/grunclepug/netprobe/internal/netif"
 	"github.com/grunclepug/netprobe/internal/nmap"
 )
 
@@ -26,6 +24,8 @@ func keys(s string) []tea.Msg {
 	return msgs
 }
 
+// update feeds msgs straight to Update and drops the commands they return,
+// for tests of model state alone. Use a driver to follow the commands.
 func update(t *testing.T, m Model, msgs ...tea.Msg) Model {
 	t.Helper()
 	for _, msg := range msgs {
@@ -35,15 +35,10 @@ func update(t *testing.T, m Model, msgs ...tea.Msg) Model {
 	return m
 }
 
+// newModel returns a 120×40 model on a fake scanner with no scans queued.
 func newModel(t *testing.T, target string) Model {
 	t.Helper()
-	m := New(Config{
-		Runner:  nmap.Runner{Bin: "nmap"},
-		Version: "test",
-		Subnets: []netif.Subnet{{Iface: "eth0", Prefix: netip.MustParsePrefix("10.0.0.0/24")}},
-		Target:  target,
-	})
-	return update(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
+	return testModel(t, &fakeScanner{}, target, 120, 40)
 }
 
 func profile(t *testing.T, id string) nmap.Profile {

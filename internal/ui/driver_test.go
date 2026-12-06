@@ -19,13 +19,21 @@ import (
 // after it, so reading it never blocks. A script without one is a scan
 // still running: after its events the channel waits for ctx to be
 // cancelled, then sends the cancellation Done and closes, as the real
-// runner does. Drain such a scan only after cancelling it, or the driver
-// blocks waiting for nmap.
+// runner does. The driver fails a test that would read past the events of
+// a running scan, rather than block waiting for nmap.
 type fakeScanner struct {
 	mu      sync.Mutex
 	scripts [][]nmap.Event
 	started []nmap.Scan
+	runs    []fakeRun
 	err     error // returned by Start instead of a channel
+}
+
+// fakeRun is a scan the fake started.
+type fakeRun struct {
+	ctx      context.Context
+	ch       chan nmap.Event
+	finished bool // the script ended in Done, so ch is closed
 }
 
 func (f *fakeScanner) Start(ctx context.Context, s nmap.Scan) (<-chan nmap.Event, error) {
@@ -39,22 +47,46 @@ func (f *fakeScanner) Start(ctx context.Context, s nmap.Scan) (<-chan nmap.Event
 	if len(f.scripts) > 0 {
 		evs, f.scripts = f.scripts[0], f.scripts[1:]
 	}
-	ch := make(chan nmap.Event, len(evs)+1)
+	run := fakeRun{ctx: ctx, ch: make(chan nmap.Event, len(evs)+1)}
 	for _, ev := range evs {
-		ch <- ev
+		run.ch <- ev
 	}
 	if len(evs) > 0 {
-		if _, ok := evs[len(evs)-1].(nmap.Done); ok {
-			close(ch)
-			return ch, nil
+		_, run.finished = evs[len(evs)-1].(nmap.Done)
+	}
+	if run.finished {
+		close(run.ch)
+	} else {
+		go func() {
+			<-ctx.Done()
+			run.ch <- nmap.Done{Err: context.Canceled}
+			close(run.ch)
+		}()
+	}
+	f.runs = append(f.runs, run)
+	return run.ch, nil
+}
+
+// canceled reports whether the context of the i-th scan started was
+// cancelled.
+func (f *fakeScanner) canceled(i int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return i < len(f.runs) && f.runs[i].ctx.Err() != nil
+}
+
+// wouldBlock reports whether reading ch would wait for a scan that is
+// still running: ch is one of the fake's, every scripted event has been
+// read, and nothing has cancelled the scan.
+func (f *fakeScanner) wouldBlock(ch <-chan nmap.Event) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, run := range f.runs {
+		if run.ch == ch {
+			return !run.finished && len(run.ch) == 0 && run.ctx.Err() == nil
 		}
 	}
-	go func() {
-		<-ctx.Done()
-		ch <- nmap.Done{Err: context.Canceled}
-		close(ch)
-	}()
-	return ch, nil
+	return false
 }
 
 // script queues the events of the next scan.
@@ -107,13 +139,24 @@ func testModel(t *testing.T, scanner Scanner, target string, w, h int) Model {
 //     dropped, and ticks counts the ticks delivered instead.
 //   - Messages only a real program acts on (tea.QuitMsg, clipboard and exec
 //     requests) are recorded in effects, not sent back to the model.
+//   - The command returned for a scan event reads the scan's next event.
+//     If that would wait for a running scan on the fake scanner, the test
+//     fails instead of hanging.
 type driver struct {
 	t       *testing.T
 	m       Model
-	queue   []tea.Cmd
+	queue   []queued
 	effects []tea.Msg
 	ticks   int
 	quit    bool
+	chans   map[int]<-chan nmap.Event // event channel of each scan, by id
+}
+
+// queued is a command waiting to run. read is set when it reads the next
+// event of a scan.
+type queued struct {
+	cmd  tea.Cmd
+	read <-chan nmap.Event
 }
 
 // maxSteps bounds a drain, so a command loop fails the test instead of
@@ -121,7 +164,7 @@ type driver struct {
 const maxSteps = 1000
 
 func newDriver(t *testing.T, m Model) *driver {
-	return &driver{t: t, m: m}
+	return &driver{t: t, m: m, chans: map[int]<-chan nmap.Event{}}
 }
 
 // send delivers msgs one by one, draining the commands of each. To stop
@@ -156,9 +199,18 @@ func (d *driver) deliver(msg tea.Msg) {
 		d.ticks++
 		return
 	}
-	if cmd != nil {
-		d.queue = append(d.queue, cmd)
+	if cmd == nil {
+		return
 	}
+	q := queued{cmd: cmd}
+	switch msg := msg.(type) {
+	case scanStartedMsg:
+		d.chans[msg.id] = msg.ch
+		q.read = msg.ch
+	case scanEventMsg:
+		q.read = d.chans[msg.id]
+	}
+	d.queue = append(d.queue, q)
 }
 
 // drain runs queued commands until none are left, or until stop reports
@@ -170,15 +222,18 @@ func (d *driver) drain(stop func(tea.Msg) bool) {
 		if steps == maxSteps {
 			d.t.Fatalf("commands still running after %d steps", maxSteps)
 		}
-		cmd := d.queue[0]
+		q := d.queue[0]
+		if f, ok := d.m.cfg.Runner.(*fakeScanner); ok && q.read != nil && f.wouldBlock(q.read) {
+			d.t.Fatal("the next event of a running scan would block: stop with until, or cancel the scan first")
+		}
 		d.queue = d.queue[1:]
-		switch msg := cmd().(type) {
+		switch msg := q.cmd().(type) {
 		case nil:
 		case tea.BatchMsg:
-			var cmds []tea.Cmd
+			var cmds []queued
 			for _, c := range msg {
 				if c != nil {
-					cmds = append(cmds, c)
+					cmds = append(cmds, queued{cmd: c})
 				}
 			}
 			d.queue = append(cmds, d.queue...)

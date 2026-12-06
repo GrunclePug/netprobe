@@ -13,7 +13,7 @@ netprobe lets you pick a target and a scan profile from a menu, then shows the h
 * **Custom ports**: scan specific ports or ranges with any port-scanning profile.
 * **Skip ping**: treat hosts as up (`-Pn`) for devices that block ping, such as Windows machines.
 * **Command preview**: shows the exact nmap command, so you can learn the flags or reuse them.
-* **Live results**: hosts appear as nmap finds them, with a progress bar and time estimate.
+* **Live results**: hosts appear as nmap finds them, with a progress bar and time estimate that give way to the host count on narrow terminals.
 * **Host details**: ports, services, versions, OS guesses, MAC vendor, and script output.
 * **Probe a host**: jump from a subnet sweep to a deeper scan of one device, then back.
 * **Rescan and compare**: run a scan again and see which hosts appeared or disappeared.

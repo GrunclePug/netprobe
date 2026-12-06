@@ -67,8 +67,12 @@ func TestChainCancelRunningScan(t *testing.T) {
 	}
 	checkShows(t, "running scan", d.view(), "Ping Scan", "25%", "1 up", "10.0.0.5", "esc cancel")
 
-	// The queued read of the next event returns once nmap is stopped.
-	d.send(key(tea.KeyEscape))
+	// esc stops nmap, so the queued read of its next event returns.
+	d.deliver(key(tea.KeyEscape))
+	if !f.canceled(0) {
+		t.Fatal("esc did not cancel the scan's context")
+	}
+	d.drain(nil)
 	r = d.m.activeResults()
 	if r.running || !r.canceled || len(r.hosts) != 1 || r.err != nil || len(d.queue) != 0 {
 		t.Fatalf("after esc: running=%v canceled=%v hosts=%d err=%v queue=%d", r.running, r.canceled, len(r.hosts), r.err, len(d.queue))
@@ -92,8 +96,8 @@ func TestChainQuitStopsScan(t *testing.T) {
 	if !d.quit || len(d.effects) != 1 {
 		t.Fatalf("quit=%v effects=%v", d.quit, d.effects)
 	}
-	if r := d.m.activeResults(); r.running || !r.canceled {
-		t.Errorf("scan not stopped: running=%v canceled=%v", r.running, r.canceled)
+	if r := d.m.activeResults(); r.running || !r.canceled || !f.canceled(0) {
+		t.Fatalf("scan not stopped: running=%v canceled=%v context canceled=%v", r.running, r.canceled, f.canceled(0))
 	}
 	d.m.Close()
 }
